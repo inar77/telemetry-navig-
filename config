@@ -1,0 +1,76 @@
+// Package config wczytuje konfigurację serwisu ze zmiennych środowiskowych.
+package config
+
+import (
+	"errors"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type Config struct {
+	Port                string
+	DatabaseURL         string
+	JWTSecret           []byte
+	JWTIssuer           string        // opcjonalnie: wymagany "iss" w tokenie
+	EducatorRoles       []string      // role, które widzą statystyki całej organizacji
+	AllowedOrigins      []string      // CORS
+	BatchSize           int           // ile zdarzeń w jednym INSERT
+	FlushInterval       time.Duration // maks. czas oczekiwania zdarzenia w buforze
+	QueueSize           int           // maks. liczba zdarzeń w buforze (backpressure)
+	MaxEventsPerRequest int
+}
+
+func Load() (Config, error) {
+	c := Config{
+		Port:                env("PORT", "8080"),
+		DatabaseURL:         os.Getenv("DATABASE_URL"),
+		JWTSecret:           []byte(os.Getenv("JWT_SECRET")),
+		JWTIssuer:           os.Getenv("JWT_ISSUER"),
+		EducatorRoles:       list(env("EDUCATOR_ROLES", "educator,admin,owner")),
+		AllowedOrigins:      list(env("ALLOWED_ORIGINS", "http://localhost:3000")),
+		BatchSize:           envInt("BATCH_SIZE", 500),
+		FlushInterval:       envDuration("FLUSH_INTERVAL", time.Second),
+		QueueSize:           envInt("QUEUE_SIZE", 50000),
+		MaxEventsPerRequest: envInt("MAX_EVENTS_PER_REQUEST", 200),
+	}
+	if c.DatabaseURL == "" {
+		return c, errors.New("DATABASE_URL jest wymagany")
+	}
+	if len(c.JWTSecret) < 32 {
+		return c, errors.New("JWT_SECRET jest wymagany (min. 32 znaki, ten sam co w Next.js)")
+	}
+	return c, nil
+}
+
+func env(k, def string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return def
+}
+
+func envInt(k string, def int) int {
+	if v, err := strconv.Atoi(os.Getenv(k)); err == nil && v > 0 {
+		return v
+	}
+	return def
+}
+
+func envDuration(k string, def time.Duration) time.Duration {
+	if v, err := time.ParseDuration(os.Getenv(k)); err == nil && v > 0 {
+		return v
+	}
+	return def
+}
+
+func list(s string) []string {
+	var out []string
+	for _, p := range strings.Split(s, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
